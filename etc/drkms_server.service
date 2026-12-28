@@ -1,0 +1,59 @@
+# drkms key server node (docs/protocol.md, "drkms_server").
+# Not installed by the build. An administrator copies it to
+# /etc/systemd/system/, makes the drkms user and group, then runs
+# systemctl daemon-reload and systemctl enable --now drkms_server.
+[Unit]
+Description=drkms key server node
+Documentation=file:///usr/share/doc/drkms/protocol.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=drkms
+Group=drkms
+ExecStart=/usr/bin/drkms -c /etc/drkms/drkms.conf
+# SIGTERM seals (wipes every key) and stops
+KillSignal=SIGTERM
+TimeoutStopSec=30
+Restart=on-failure
+RestartSec=5
+UMask=0077
+StateDirectory=drkms
+StateDirectoryMode=0700
+LogsDirectory=drkms
+LogsDirectoryMode=0700
+
+# Hardening from the spec
+NoNewPrivileges=yes
+ProtectSystem=strict
+PrivateTmp=yes
+MemoryDenyWriteExecute=yes
+LimitCORE=0
+# mlock for key memory
+LimitMEMLOCK=64M
+# More hardening that drkms does not need to give up
+ProtectHome=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+RemoveIPC=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+ReadWritePaths=/var/lib/drkms /var/log/drkms
+ReadOnlyPaths=/etc/drkms
+
+[Install]
+WantedBy=multi-user.target

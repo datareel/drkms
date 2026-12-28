@@ -1,0 +1,15 @@
+DataReel 7.5.2 bundled for drkms
+
+Source:  DataReel git repository, tag 7.5.2
+Commit:  1de75470f6d563549fb83871c84eea5e9ed367e7 (12/06/2026)
+Made by: git archive 7.5.2 include src LICENSE version.txt | tar -x -C 3plibs/datareel
+
+Only the include and src folders, the license and the version file are
+bundled, as fcrypt bundles DataReel 6.4.1. DataReel keeps its own license
+(3plibs/datareel/LICENSE); drkms's own files are GPL v3 (LICENSE at the top
+of the drkms repo).
+
+Milestone 1 of drkms (the core library) builds none of these sources yet.
+The server, drkmsctl and drkms-get in later milestones build on gxStream,
+gxSSL and gxObjRepl from here. Do not edit these files: update them only
+from a DataReel release tag and note the new commit here.

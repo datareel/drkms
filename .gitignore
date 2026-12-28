@@ -1,0 +1,9 @@
+build/
+build-asan/
+*.o
+*.a
+*.so
+*.log
+core
+core.*
+build-memcheck/

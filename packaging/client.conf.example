@@ -1,0 +1,10 @@
+# /etc/drkms/client.conf: for drkms-get, fcrypt and EPDB KMS slots
+# (docs/protocol.md, "drkms-get"). An unknown or repeated key is an error.
+nodes   kms1.example.com:52073,kms2.example.com:52073
+ca      /etc/drkms/ca.crt
+cert    /etc/drkms/client.crt
+# the key must be mode 600, or drkms-get refuses it
+key     /etc/drkms/client.key
+timeout 10
+# pin kms1.example.com:52073 <SHA-256 of that node's certificate>
+# fips  off

@@ -1,7 +1,7 @@
-drkms @V@ (phase 1, TEST package), the DataReel key server, for Linux x86_64
+drkms @V@ @A@ (phase 1), the DataReel key server, for Linux x86_64
 
-TEST PACKAGE: drkms is not ready for real secrets until the phase 1
-threat-model gate in docs/protocol.md is passed.
+ALPHA RELEASE, for testing: do not use it with real secrets. Known
+limits are in docs/protocol.md and docs/admin_guide.md.
 
 drkms is a self-hosted key server for the Encrypted Password Database
 (EPDB) and fcrypt 2026.112 KMS slots. A server keeps a small wrapped
@@ -20,8 +20,9 @@ Builds and their OpenSSL:
   rhel8_openssl35/  RHEL 8, OpenSSL 3.5.9 LTS built in, no FIPS provider
                     (fips on does not work); also the generic build for
                     other distributions with glibc 2.28 or later
-Each folder has sha256sum.txt. On RHEL, the RPMs drkms-@V@-1.el10, .el9
-and .el8 install the same programs in /usr/bin for you.
+Each folder has sha256sum.txt. On RHEL, the RPMs drkms-@V@-@R@.el10, .el9
+and .el8 install the same programs in /usr/bin for you, with these docs
+in /usr/share/doc/drkms.
 
 Install without the RPM:  ./install_drkms.sh  (dry run), then
 sudo ./install_drkms.sh --install. It installs in /usr/local/bin, makes
@@ -38,7 +39,8 @@ key, list all the ports in /etc/sysctl.d/90-drkms.conf: the last file
 wins. Open 52073/tcp in the firewall, for example:
   firewall-cmd --permanent --add-port=52073/tcp && firewall-cmd --reload
 
-FIRST START (docs/protocol.md has the full syntax):
+FIRST START (docs/admin_guide.md walks through it; docs/examples.md has
+worked examples; docs/protocol.md has the full syntax):
   1. Make a drkms CA, a node certificate and key (/etc/drkms/ca.crt,
      node.crt, node.key mode 600 owned by drkms), and one certificate per
      operator in /etc/drkms/operators/.
@@ -62,5 +64,12 @@ restart it on upgrade for that reason.
 Rate limits: a policy's "rate N" (or rate_default, 60) allows N requests
 from a client in any 60 seconds, a sliding window.
 
-docs/: drkms_README.txt (build and test), protocol.md (the spec and every
-choice made while building), LICENSE (GNU GPL v3 or later).
+docs/:
+  admin_guide.md    the administrator guide: install, certificates, init,
+                    unseal, KEKs, policies, clients, backups, upgrades
+  examples.md       worked examples, from a first node to fcrypt and EPDB
+  protocol.md       the spec and every choice made while building
+  AGENTS.md         the guide for AI agents that assist administrators
+                    (CLAUDE.md and GEMINI.md import it)
+  drkms_README.txt  build and test
+  LICENSE           GNU GPL v3 or later

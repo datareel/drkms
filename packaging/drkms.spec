@@ -10,15 +10,17 @@
 #   pkgdir        the unpacked Linux binaries package
 #   drkms_build   its build folder: rhel10, rhel9 or rhel8_openssl35
 #   drkms_version the release (2026.112)
+#   drkms_release the RPM release: 1 = alpha 1, 2 = alpha 2 (default 1)
 
 %global debug_package %{nil}
 %global __strip /bin/true
 %global _build_id_links none
 %global _binary_payload w9.xzdio
+%{!?drkms_release:%global drkms_release 1}
 
 Name:           drkms
 Version:        %{drkms_version}
-Release:        1%{?dist}
+Release:        %{drkms_release}%{?dist}
 Summary:        DataReel key server for EPDB and fcrypt KMS slots
 License:        GPL-3.0-or-later
 URL:            https://datareel.com/drkms/
@@ -62,7 +64,7 @@ install -d -m 755 %{buildroot}%{_sysconfdir}/drkms %{buildroot}%{_sysconfdir}/dr
 install -m 640 %{pkgdir}/etc/drkms.conf %{buildroot}%{_sysconfdir}/drkms/drkms.conf
 install -d -m 700 %{buildroot}%{_sharedstatedir}/drkms %{buildroot}%{_localstatedir}/log/drkms
 install -d %{buildroot}%{_docdir}/%{name} %{buildroot}%{_licensedir}/%{name}
-for f in README.txt protocol.md drkms_README.txt; do
+for f in README.txt protocol.md admin_guide.md examples.md AGENTS.md CLAUDE.md GEMINI.md drkms_README.txt; do
   install -m 644 %{pkgdir}/docs/$f %{buildroot}%{_docdir}/%{name}/
 done
 install -m 644 %{pkgdir}/etc/client.conf.example %{buildroot}%{_docdir}/%{name}/
@@ -108,6 +110,11 @@ esac
 %dir %attr(700,drkms,drkms) %{_localstatedir}/log/drkms
 
 %changelog
+* Mon Dec 28 2026 DataReel Software Development <datareel@datareel.com> - 2026.112-2
+- 2026.112 alpha 2: the administrator guide (admin_guide.md), worked
+  examples (examples.md) and the AI-assisted guide (AGENTS.md, CLAUDE.md,
+  GEMINI.md) in /usr/share/doc/drkms; the programs are the same as alpha 1
+
 * Mon Dec 28 2026 DataReel Software Development <datareel@datareel.com> - 2026.112-1
 - Test package: drkms phase 1 (milestones 1-3), bundled DataReel 7.5.2; numbered
   2026.112 to match fcrypt and EPDB 2026.112;

@@ -1,10 +1,14 @@
-drkms: DataReel key server, version 2026.112 alpha 1 (phase 1, milestone 3)
+drkms: DataReel key server, version 2026.112 alpha 2 (phase 1, milestone 3)
 
 drkms is a self-hosted key server for DataReel's Encrypted Password
 Database (EPDB) and fcrypt. A server keeps a small wrapped blob instead
 of a password or key file; the drkms-get helper asks a drkms node to
 unwrap it and pipes the secret into the existing -fd options. The full
 design is docs/protocol.md (the accepted phase 1 spec).
+
+Administrators start with docs/admin_guide.md (install, setup, daily
+work, troubleshooting) and docs/examples.md (worked examples, including
+a full two-node test cluster).
 
 License: GNU GPL v3 or later (LICENSE). The bundled DataReel 7.5.2
 library in 3plibs/datareel keeps its own license (3plibs/datareel/LICENSE,
@@ -56,7 +60,9 @@ Milestone 3 adds the tools:
                 a 7.5.2 node (built outside the repo by build643.sh)
 
 Their syntax and choices are in docs/protocol.md, "Milestone 3 additions".
-2026.112 alpha 1 (12/28/2026) is the first public release, for testing.
+2026.112 alpha 1 (12/28/2026) was the first public release, for testing;
+2026.112 alpha 2 (12/28/2026) adds docs/admin_guide.md and
+docs/examples.md to the packages, with no change to the programs.
 It is an alpha: do not use it with real secrets. The threat-model review
 is in docs/protocol.md; known limits: a reshare does not change the
 master key (old shares still rebuild it offline) and there is no master

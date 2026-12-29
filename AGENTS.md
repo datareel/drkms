@@ -14,14 +14,16 @@ approve every step, and problems the agent cannot solve go to DataReel
 (section 8.4). `GEMINI.md` and `CLAUDE.md` in this folder only import this
 file.
 
-**drkms 2026.112 alpha 1 is an alpha release.** Do not help anyone put
+**drkms 2026.112 alpha 2 is an alpha release.** Do not help anyone put
 real secrets on an alpha install, and say so if the person seems to plan
 it.
 
 The full documentation is `README.txt` (status, build and test) and
 `docs/protocol.md` (the protocol, key formats, configuration, every tool
-option and every choice made while building). The administrator guide and
-the security design are at https://datareel.com/drkms/index.php and
+option and every choice made while building). `docs/admin_guide.md` is the
+administrator guide and `docs/examples.md` has worked examples; both are
+also on the web at https://datareel.com/drkms/index.php and
+https://datareel.com/drkms/examples.php, with the security design at
 https://datareel.com/drkms/security_design.php. This file points to them
 instead of repeating them. When this file and the README, the spec or the
 code disagree, the README, the spec and the code win: say so to the person
@@ -158,9 +160,10 @@ present keeps a small wrapped blob (`.drkms`) instead of a password or key
 file, and `drkms-get` asks a drkms node to unwrap it over mutual TLS 1.3.
 The secret goes straight into the `--password-fd`, `--password-file` or
 `--key` options of `epdb_auth_tool`, `fcrypt` and `fdecrypt`. fcrypt and
-EPDB 2026.112 can also keep a key server slot inside the file
-(`--add-kms-user=<kek>`, `fdecrypt --kms`), always next to a password or
-key file slot for break-glass access.
+EPDB 2026.112 (also alpha releases) can also keep a key server slot inside
+the file (`--add-kms-user=<kek>`, `fdecrypt --kms`), always next to a
+password or key file slot for break-glass access. Adding a slot needs
+`op wrap` in the client's policy; opening it needs `op unwrap`.
 
 - Each node holds named KEKs (such as `prod/epdb`, with versions), sealed
   by a master key that lives only in the node's memory. A node starts
@@ -328,16 +331,17 @@ cause and the fix (rule 2).
   first.
 - **drkms-get exits 4 for one server only.** The client is not enrolled,
   was revoked, or its enrollment is still pending: the TLS handshake is
-  refused, which looks like a closed connection. Check `client list` and
-  `pending`, and that the server uses the right certificate.
+  refused, which looks like a closed connection. A node that has not
+  caught up yet with a revoke answers exit 2 with `status 2, not enrolled`
+  instead. Check `client list` and `pending`, and that the server uses the
+  right certificate.
 - **drkms-get exits 2.** The policy refused the request: the KEK name,
   the context prefix, the source address (behind NAT the node sees the
   NAT address), the hours (UTC), or the op. Check `policy list` and the
   audit log entry for that request.
 - **A rate limit (exit 2; the audit log shows the rate limit hit).** The
   policy's `rate` counts each client's requests in any 60 seconds on each
-  node; drkms-get does
-  not move on to the next node for it.
+  node; drkms-get does not move on to the next node for it.
 - **A client key or operator key is refused.** It must be mode 600. The
   person fixes the mode; never suggest copying the key somewhere else.
 - **A change does not take effect.** It is waiting in `pending` for a

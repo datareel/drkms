@@ -48,6 +48,7 @@ const size_t MAX_BODY = 64 * 1024;     // largest message body
 const size_t MAX_SECRET = 16 * 1024;   // largest secret
 const size_t MAX_CONTEXT = 512;        // largest context
 const size_t MAX_KEK_NAME = 128;       // largest KEK name
+const uint32_t MAX_LIFETIME = 366 * 86400; // longest timed enrollment, seconds
 const size_t KEY_LEN = 32;             // every drkms key is 256-bit
 const size_t ID_LEN = 16;              // cluster id, salts
 const size_t MSG_HEADER_REQUEST = 18;  // DRKQ header bytes
@@ -72,6 +73,7 @@ enum Op : uint16_t {
   OP_KEK_ROTATE      = 0x0032,
   OP_KEK_DISABLE     = 0x0033,
   OP_KEK_LIST        = 0x0034,
+  OP_KEK_ENABLE      = 0x0035,
   OP_CLIENT_ADD      = 0x0040,
   OP_CLIENT_REVOKE   = 0x0041,
   OP_CLIENT_LIST     = 0x0042,
@@ -142,7 +144,8 @@ enum Tag : uint16_t {
   TAG_OPERATOR_NAME  = 0x8011, // text, name rules
   TAG_ADDRESS        = 0x8012, // text, at most 255 bytes
   TAG_OP             = 0x8013, // u16, the op code a Propose is for
-  TAG_RESHARE        = 0x8014  // u8 k || u8 n || MK check (32) || n share checks (32 each); milestone 3
+  TAG_RESHARE        = 0x8014, // u8 k || u8 n || MK check (32) || n share checks (32 each); milestone 3
+  TAG_LIFETIME       = 0x8015  // u32 seconds, 1 to MAX_LIFETIME: a client enrollment that ends by itself
 };
 
 } // namespace drkms

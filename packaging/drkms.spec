@@ -10,7 +10,8 @@
 #   pkgdir        the unpacked Linux binaries package
 #   drkms_build   its build folder: rhel10, rhel9 or rhel8_openssl35
 #   drkms_version the release (2026.112)
-#   drkms_release the RPM release: 1 = alpha 1, 2 = alpha 2 (default 1)
+#   drkms_release the RPM release: 1 = alpha 1, 2 = alpha 2,
+#                 3 = alpha 3 (default 1)
 
 %global debug_package %{nil}
 %global __strip /bin/true
@@ -110,6 +111,11 @@ esac
 %dir %attr(700,drkms,drkms) %{_localstatedir}/log/drkms
 
 %changelog
+* Tue Dec 29 2026 DataReel Software Development <datareel@datareel.com> - 2026.112-3
+- 2026.112 alpha 3: timed enrollments (client add --for), kek enable, policy
+  show, pending lists what each change does, and a revoked certificate can be
+  enrolled again. Upgrade the copy node before the first timed enrollment
+
 * Mon Dec 28 2026 DataReel Software Development <datareel@datareel.com> - 2026.112-2
 - 2026.112 alpha 2: the administrator guide (admin_guide.md), worked
   examples (examples.md) and the AI-assisted guide (AGENTS.md, CLAUDE.md,

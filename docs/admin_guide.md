@@ -1,6 +1,6 @@
 # drkms administrator guide
 
-drkms 2026.112 alpha 2, the DataReel key server for the Encrypted Password
+drkms 2026.112 alpha 3, the DataReel key server for the Encrypted Password
 Database (EPDB) and fcrypt. **This is an alpha release: do not use it with
 real secrets.** Worked examples with real command output are in
 `examples.md`; the protocol, the key formats and every design choice are in
@@ -103,7 +103,7 @@ Check every download first: `sha256sum -c FILE.sha256sum`.
 
 ### From the RPM (RHEL 8, 9 and 10)
 
-    sudo dnf install ./drkms-2026.112-1.el10.x86_64.rpm     # or .el9, .el8
+    sudo dnf install ./drkms-2026.112-3.el10.x86_64.rpm     # or .el9, .el8
 
 The RPM makes the `drkms` user and group and installs:
 
@@ -125,8 +125,8 @@ service disabled.
 
 ### From the Linux binaries package
 
-    tar xzf drkms_2026_112_rhel_8_9_10_binaries.tar.gz
-    cd drkms_2026_112_rhel_8_9_10_binaries
+    tar xzf drkms_2026_112_alpha3_rhel_8_9_10_binaries.tar.gz
+    cd drkms_2026_112_alpha3_rhel_8_9_10_binaries
     ./install_drkms.sh              # dry run: shows the build it picks, checks its sha256 files
     sudo ./install_drkms.sh --install
 
@@ -139,7 +139,7 @@ stops: upgrade with the RPM.
 
 ### From source
 
-    tar xzf drkms-2026.112-alpha2.tar.gz && cd drkms-2026.112-alpha2
+    tar xzf drkms-2026.112-alpha3.tar.gz && cd drkms-2026.112-alpha3
     make            # needs g++ (C++17), make and openssl-devel 3.5 or later
     make test       # unit, node and tool tests, then again in FIPS mode
 
@@ -316,6 +316,7 @@ and `--passphrase` options: a passphrase never goes on a command line.
 | `kek create NAME` | a new KEK, version 1, active | no |
 | `kek rotate NAME` | a new active version; the old one becomes decrypt-only | no |
 | `kek disable NAME [--version=V]` | a version (or all) stops unwrapping | no |
+| `kek enable NAME [--version=V]` | undoes a disable: the newest version is active again, an older one unwraps only | yes |
 | `kek destroy NAME --version=V` | the version is gone for good | yes |
 | `kek list` | every name, version and state (JSON lines) | no |
 
@@ -371,6 +372,8 @@ Set and list (setting a policy needs approval):
     ok
     drkmsctl $(o op1) policy list
     {"name":"app-servers","ops":3,"hours":"0-24","rate":120}
+    drkmsctl $(o op1) policy show app-servers
+    {"name":"app-servers","keks":["prod/epdb"],"ops":"unwrap","contexts":["app"],"sources":["10.0.20.0/24"],"hours":"0-24","rate":120}
 
 `ops` is 1 for unwrap, 2 for wrap, 3 for both. A client's requests are
 checked on every request, in this order: the operation, the KEK pattern,
@@ -396,8 +399,21 @@ Revoke at once, with no approval, by certificate or fingerprint:
 A revoked client is refused on its next request on every node. A copy node
 picks up the change within about 2 seconds.
 
-To move a client to another policy, revoke it and add it again with the
-new policy, or set a new version of its policy.
+For access that is needed only for a while, give the enrollment a time
+(`30m`, `8h`, `2d`; at most 366 days). It runs from the last approval, by
+each node's own clock, and then every node refuses the client as if it
+were revoked; `client list` shows `expires` (Unix seconds) and the state
+`expired`:
+
+    drkmsctl $(o op1) client add --cert-file=app1.crt --policy=app-servers --for=8h
+
+A secret the client already has stays with it: the time limits new
+requests, not what a program keeps in memory.
+
+A revoked or expired certificate can be enrolled again with `client add`.
+To move a client to another policy or give it a new time, revoke it and
+add it again, or set a new version of its policy. (In 2026.112 alpha 1 and
+alpha 2 a revoked certificate could not be added again.)
 
 ## 11. Approvals
 
@@ -405,7 +421,7 @@ new policy, or set a new version of its policy.
 | --- | --- |
 | `client add`, `policy set` | yes |
 | `operator add`, `operator remove`, `peer add`, `reshare` | yes |
-| `unseal-mode set`, `kek destroy` | yes |
+| `unseal-mode set`, `kek destroy`, `kek enable` | yes |
 | `client revoke`, `kek create`, `kek rotate`, `kek disable` | no, at once |
 
 A gated command prints `pending approval: change ID` and exits 0. It is
@@ -413,8 +429,12 @@ applied when `approve_k` operators (the proposer counts as one) have
 approved it, each from their own session, within 24 hours.
 
     drkmsctl $(o op1) pending
-    {"change":"37dbc0b614cce79cbcf4a891dcbc784f","op":"PolicySet","approvals":1,"expires":1798568483}
+    {"change":"37dbc0b614cce79cbcf4a891dcbc784f","op":"PolicySet","approvals":1,"expires":1798568483,"policy":"app-servers","set":{"name":"app-servers","keks":["prod/epdb"],"ops":"unwrap","contexts":["app"],"sources":["10.0.20.0/24"],"hours":"0-24","rate":120}}
     drkmsctl $(o op2) approve 37dbc0b614cce79cbcf4a891dcbc784f
+
+`pending` shows what the change does: the certificate's name and
+fingerprint, the policy (in full for `policy set`), the KEK, the address
+or the time. Read it before you approve.
 
 The same operator cannot approve twice, the proposer included. An expired
 change must be proposed again. An operator cannot be removed if fewer than
@@ -673,7 +693,7 @@ files under `/var/lib/drkms`.
 | drkms does not start | `journalctl -u drkms_server`: an unknown key in drkms.conf, a node key other users can read, a wrong owner, or the port in use |
 | every request says sealed; drkms-get exits 4 | the node restarted: k operators unseal it |
 | `share accepted: 1 more needed` never reaches unsealed | the shares were more than 15 minutes apart, or a share is from an old set (reshare) |
-| drkms-get exits 4 for one server only | the client is not enrolled, its enrollment is still pending, or it was revoked: the handshake is refused. `client list`, `pending` |
+| drkms-get exits 4 for one server only | the client is not enrolled, its enrollment is still pending, its time ended, or it was revoked: the handshake is refused. `client list`, `pending` |
 | drkms-get exits 2, `status 2, not enrolled` | the client was revoked or is not enrolled (seen on a node that has not refused the handshake yet) |
 | exit 2, `status 3, refused by policy` | KEK name, operation (`op wrap` for `--add-kms-user`), context prefix, source address (NAT), hours (UTC). The audit log names the request |
 | exit 2, rate limited | the policy's `rate`; drkms-get does not move on to the next node for it |
@@ -691,9 +711,9 @@ drkmsctl (connection options in section 7):
 | --- | --- |
 | init | `init -c drkms.conf --operator=NAME:CERT ... --share-dir=DIR [--peer=NAME:CERT:ADDR[,ADDR]] ... [--node-mode=NAME:MODE] ... [--iterations=N]` |
 | status, seal, unseal | `status`, `seal`, `unseal --share=FILE` |
-| kek | `kek create NAME`, `kek rotate NAME`, `kek disable NAME [--version=V]`, `kek destroy NAME --version=V`, `kek list` |
-| client | `client add --cert-file=FILE --policy=NAME`, `client revoke (--cert-file=FILE \| --fingerprint=HEX)`, `client list` |
-| policy | `policy set NAME --file=FILE`, `policy list` |
+| kek | `kek create NAME`, `kek rotate NAME`, `kek disable NAME [--version=V]`, `kek enable NAME [--version=V]`, `kek destroy NAME --version=V`, `kek list` |
+| client | `client add --cert-file=FILE --policy=NAME [--for=TIME]`, `client revoke (--cert-file=FILE \| --fingerprint=HEX)`, `client list` |
+| policy | `policy set NAME --file=FILE`, `policy list`, `policy show NAME` |
 | operator | `operator add --name=NAME --cert-file=FILE`, `operator remove (--cert-file=FILE \| --fingerprint=HEX)`, `operator list` |
 | peer | `peer add --name=NODE --cert-file=FILE --address=ADDR[,ADDR]`, `peer list` |
 | reshare | `reshare --share=FILE ... --k=K --n=N --share-dir=DIR [--iterations=N]` |

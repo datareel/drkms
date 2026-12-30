@@ -809,7 +809,7 @@ static void test_msg()
 
   // Every op round trips
   uint16_t ops[] = { OP_HEALTH, OP_UNWRAP, OP_WRAP, OP_REWRAP, OP_UNSEAL_BEGIN, OP_UNSEAL_SHARE, OP_PEER_UNSEAL,
-		     OP_KEK_CREATE, OP_KEK_DESTROY, OP_KEK_ROTATE, OP_KEK_DISABLE, OP_CLIENT_ADD, OP_CLIENT_REVOKE,
+		     OP_KEK_CREATE, OP_KEK_DESTROY, OP_KEK_ROTATE, OP_KEK_DISABLE, OP_KEK_ENABLE, OP_CLIENT_ADD, OP_CLIENT_REVOKE,
 		     OP_POLICY_SET, OP_OPERATOR_ADD, OP_UNSEAL_MODE_SET, OP_OPERATOR_REMOVE, OP_PEER_ADD,
 		     OP_RESHARE, OP_PROPOSE, OP_APPROVE, OP_LIST_PENDING, OP_AUDIT_VERIFY, OP_AUDIT_TAIL,
 		     OP_STATUS, OP_SEAL, OP_KEK_LIST, OP_CLIENT_LIST, OP_POLICY_LIST, OP_OPERATOR_LIST, OP_PEER_LIST };
@@ -818,8 +818,8 @@ static void test_msg()
     Message m; m.op = op;
     if(!msg_encode(m, e) || !decodes(e) || !op_name(op)) all_ops = false;
   }
-  check(all_ops && sizeof(ops) / sizeof(ops[0]) == 31, "all 31 op codes encode and decode");
-  check(!op_known(0) && !op_known(0x0013) && !op_known(0x0035) && !op_known(0xffff), "unknown op codes");
+  check(all_ops && sizeof(ops) / sizeof(ops[0]) == 32, "all 32 op codes encode and decode");
+  check(!op_known(0) && !op_known(0x0013) && !op_known(0x0036) && !op_known(0xffff), "unknown op codes");
 
   // Parsing rules on hand-made bodies
   Bytes ctx = raw_field(TAG_CONTEXT, str("use=test"));
@@ -1005,7 +1005,18 @@ static void test_records()
   ClientRec c; random_bytes(c.fp.data(), 32); c.cn = "client1"; c.policy = "web"; c.enrolled_by.resize(2);
   ClientRec c2;
   check(encode_client(c, b) && decode_client(b, c2) && c2.fp == c.fp && c2.cn == "client1" && c2.policy == "web"
-	&& c2.enrolled_by.size() == 2, "store: client round trip");
+	&& c2.enrolled_by.size() == 2 && c2.expires == 0, "store: client round trip");
+  size_t untimed = b.size();
+  c.expires = 1000;
+  check(encode_client(c, b) && b.size() == untimed + 8 && decode_client(b, c2) && c2.expires == 1000,
+	"store: a timed client round trip, 8 bytes longer");
+  check(c2.usable(999) && !c2.usable(1000), "store: a timed enrollment ends at its time");
+  c2.state = ITEM_REVOKED;
+  check(!c2.usable(1), "store: a revoked timed client is not usable");
+  Bytes tail(b.begin(), b.end() - 1);
+  check(!decode_client(tail, c2), "store: a client record with a cut expiry refused");
+  std::fill(b.end() - 8, b.end(), 0);
+  check(!decode_client(b, c2), "store: a client record with a zero expiry refused");
   PolicyRec p; p.name = "web"; p.kek_patterns = { "prod/*" }; p.ops = POL_UNWRAP | POL_WRAP;
   p.ctx_prefixes = { "host=web1;" }; p.sources = { "10.0.0.0/8" }; p.hour_start = 8; p.hour_end = 18; p.rate = 30;
   PolicyRec p2;

@@ -92,6 +92,9 @@ struct ClientRec {
   uint8_t state = ITEM_ACTIVE;
   std::vector<Fp> enrolled_by;       // the approving operators
   std::string policy;
+  uint64_t expires = 0;              // UTC seconds; 0: until revoked
+  // Enrolled now: not revoked, and a timed enrollment has not ended
+  bool usable(uint64_t now) const { return state == ITEM_ACTIVE && (expires == 0 || now < expires); }
 };
 
 struct PolicyRec {
@@ -213,7 +216,7 @@ public:
   std::vector<OperatorRec> list_operators();
   std::vector<PeerRec> list_peers();
   std::vector<PendingRec> list_pending();
-  // Every enrolled fingerprint (active clients, active operators, peers)
+  // Every enrolled fingerprint (usable clients, active operators, peers)
   std::vector<Fp> enrolled_fingerprints();
 
   // Typed writes (inside begin()/commit()); id 0 adds a record

@@ -73,10 +73,12 @@ static const char *USAGE =
   "       [--peer=NAME:CERT:ADDR[,ADDR]] ... [--node-mode=NAME:MODE] ... [--iterations=N]\n"
   "  status | seal | unseal --share=FILE\n"
   "  kek create NAME | kek rotate NAME | kek disable NAME [--version=V]\n"
+  "  kek enable NAME [--version=V]            undo a disable (gated)\n"
   "  kek destroy NAME --version=V | kek list\n"
-  "  client add --cert-file=FILE --policy=NAME | client revoke (--cert-file=FILE | --fingerprint=HEX)\n"
+  "  client add --cert-file=FILE --policy=NAME [--for=TIME]   TIME: 30m, 8h, 2d; the enrollment then ends by itself\n"
+  "  client revoke (--cert-file=FILE | --fingerprint=HEX)\n"
   "  client list\n"
-  "  policy set NAME --file=FILE | policy list\n"
+  "  policy set NAME --file=FILE | policy list | policy show NAME\n"
   "  operator add --name=NAME --cert-file=FILE | operator remove (--cert-file=FILE | --fingerprint=HEX)\n"
   "  operator list\n"
   "  peer add --name=NODE --cert-file=FILE --address=ADDR[,ADDR] | peer list\n"
@@ -108,7 +110,7 @@ struct Opts {
 static const char *KNOWN[] = { "node", "cert", "key", "ca", "timeout", "passphrase-fd", "fips", "operator",
 			       "share-dir", "peer", "node-mode", "iterations", "share", "version", "cert-file",
 			       "policy", "fingerprint", "file", "name", "address", "k", "n", "node-name", "kek",
-			       "context", "in-fd", "out", "count", "c", 0 };
+			       "context", "in-fd", "out", "count", "for", "c", 0 };
 
 static bool parse_args(int argc, char **argv, Opts &o, std::string &err)
 {
@@ -489,6 +491,22 @@ static int cmd_wrap(const Opts &o)
   return EXIT_OK;
 }
 
+// "30m", "8h", "2d" (or s) in seconds
+static bool parse_lifetime(const std::string &s, uint32_t &out)
+{
+  if(s.size() < 2 || s.size() > 9) return false;
+  uint64_t v = 0;
+  for(size_t i = 0; i + 1 < s.size(); i++) {
+    if(s[i] < '0' || s[i] > '9') return false;
+    v = v * 10 + (uint64_t)(s[i] - '0');
+  }
+  switch(s.back()) { case 's': break; case 'm': v *= 60; break; case 'h': v *= 3600; break; case 'd': v *= 86400; break;
+    default: return false; }
+  if(v < 1 || v > MAX_LIFETIME) return false;
+  out = (uint32_t)v;
+  return true;
+}
+
 static int dispatch(const Opts &o)
 {
   const std::vector<std::string> &a = o.args;
@@ -520,6 +538,7 @@ static int dispatch(const Opts &o)
     if(sub == "create") q.op = OP_KEK_CREATE;
     else if(sub == "rotate") q.op = OP_KEK_ROTATE;
     else if(sub == "disable") { q.op = OP_KEK_DISABLE; if(v) q.add_u32(TAG_KEK_VERSION, (uint32_t)v); }
+    else if(sub == "enable") { q.op = OP_KEK_ENABLE; if(v) q.add_u32(TAG_KEK_VERSION, (uint32_t)v); }
     else if(sub == "destroy") {
       if(!v) { fprintf(stderr, "drkmsctl kek destroy NAME --version=V\n"); return EXIT_USAGE; }
       q.op = OP_KEK_DESTROY;
@@ -531,16 +550,32 @@ static int dispatch(const Opts &o)
   if(c == "client") {
     if(sub == "list") { q.op = OP_CLIENT_LIST; int rc = run(o, q, r, true); print_list(r); return rc; }
     if(sub == "add") {
-      if(!o.has("cert-file") || !o.has("policy")) { fprintf(stderr, "drkmsctl client add --cert-file=FILE --policy=NAME\n"); return EXIT_USAGE; }
+      if(!o.has("cert-file") || !o.has("policy")) { fprintf(stderr, "drkmsctl client add --cert-file=FILE --policy=NAME [--for=30m|8h|2d]\n"); return EXIT_USAGE; }
       q.op = OP_CLIENT_ADD;
       if(!cert_pem_field(o.get("cert-file"), q)) return EXIT_IO;
       q.add_text(TAG_POLICY_NAME, o.get("policy"));
+      if(o.has("for")) {
+	uint32_t life = 0;
+	if(!parse_lifetime(o.get("for"), life)) {
+	  fprintf(stderr, "drkmsctl client add: --for takes a number and s, m, h or d, at most 366d (30m, 8h, 2d)\n");
+	  return EXIT_USAGE;
+	}
+	q.add_u32(TAG_LIFETIME, life);
+      }
       return run(o, q, r);
     }
     if(sub == "revoke") { q.op = OP_CLIENT_REVOKE; if(!fingerprint_field(o, q)) return EXIT_USAGE; return run(o, q, r); }
   }
   if(c == "policy") {
     if(sub == "list") { q.op = OP_POLICY_LIST; int rc = run(o, q, r, true); print_list(r); return rc; }
+    if(sub == "show") {
+      if(arg.empty()) { fprintf(stderr, "drkmsctl policy show NAME\n"); return EXIT_USAGE; }
+      q.op = OP_POLICY_LIST;
+      q.add_text(TAG_POLICY_NAME, arg);
+      int rc = run(o, q, r, true);
+      print_list(r);
+      return rc;
+    }
     if(sub == "set") {
       Bytes body;
       std::string err;

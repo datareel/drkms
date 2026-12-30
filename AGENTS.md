@@ -14,7 +14,7 @@ approve every step, and problems the agent cannot solve go to DataReel
 (section 8.4). `GEMINI.md` and `CLAUDE.md` in this folder only import this
 file.
 
-**drkms 2026.112 alpha 2 is an alpha release.** Do not help anyone put
+**drkms 2026.112 alpha 3 is an alpha release.** Do not help anyone put
 real secrets on an alpha install, and say so if the person seems to plan
 it.
 

@@ -341,7 +341,7 @@ These are the values in `include/drkms_proto.h`.
 | 0x0032 | KekRotate | 0x0056 | Reshare |
 | 0x0033 | KekDisable | 0x0060 | Propose |
 | 0x0034 | KekList | 0x0061 | Approve |
-|  |  | 0x0062 | ListPending |
+| 0x0035 | KekEnable | 0x0062 | ListPending |
 |  |  | 0x0070 | AuditVerify |
 |  |  | 0x0071 | AuditTail |
 
@@ -584,3 +584,14 @@ A copy node rebuilds its allow list from the replicated store every 2 seconds, s
 ### Tests
 
 `make test` now also runs `tests/drkms_tools_test.sh`, which makes a cluster with `drkmsctl init`, starts node-a (primary) and node-b (copy) and drives every drkmsctl command and drkms-get over real mutual TLS: init, unseal (a wrong passphrase, 1 then 2 shares), gated changes with `pending` and `approve`, operator add and remove, the lists, wrap, drkms-get to a pipe, `--out` and `--fd`, failover past a dead port and a sealed node, the terminal refusal, exit codes 1 to 4 and 7, pins, a client key other users can read, an unknown client.conf key, peer add and unseal-mode set, peer unseal of node-b, client revoke, KEK rotate, disable and destroy, reshare (the old shares refused, the new ones unseal, a reshare from mismatched shares refused before any file is written), audit verify and tail, and that no secret or passphrase reaches a log. `make memcheck` runs it with both nodes under valgrind.
+
+## Additions after 2026.112 alpha 2
+
+Made 12/29/2026, in 2026.112 alpha 3.
+
+- **Enrolling again.** ClientAdd of a certificate that was revoked, or whose timed enrollment ended, writes its `client` record again (same object id) with the new policy, approvers and time. Alpha 1 and alpha 2 refused it ("the certificate is enrolled already"), so a revoked certificate could never be used again although the guide said to revoke and add. An active client is still refused: revoke it first. A removed operator's certificate cannot become a client.
+- **Timed enrollment.** ClientAdd may carry the new critical field 0x8015 LIFETIME (u32 seconds, 1 to 31622400, 366 days). The end is the time of the last approval plus LIFETIME. From then on the node treats the client as revoked: the role check of every request refuses it, and the allow list, which each node rebuilds every 2 seconds, drops it, also on a copy node that cannot reach the primary. A node of an earlier version refuses the request (unknown critical tag, status 1) instead of enrolling the client without an end.
+- **Store.** A `client` record of a timed enrollment has a u64 expiry (UTC seconds, never 0) after the policy name. Records without one are byte for byte as before, so existing stores need no change and the store format stays 1. An alpha 1 or alpha 2 node cannot decode a timed record and refuses that client: upgrade the copy node before the first timed enrollment.
+- **KekEnable** (0x0035, gated): KEK\_NAME and an optional KEK\_VERSION. Each disabled version named becomes active if it is the newest version of the KEK, else decrypt-only. Status 5 if none was disabled. KekDisable stays immediate and needs one operator.
+- **PolicyList with POLICY\_NAME** gives that policy in full (KEK patterns, ops as text, contexts, sources, hours, rate), or status 5. `drkmsctl policy show NAME` uses it.
+- **ListPending** also gives what the change does: `cn` and `fp` of the certificate, `kek`, `version`, `policy`, `operator`, `node`, `address`, `mode`, `for_seconds`, and `set` (the policy in full) for PolicySet.

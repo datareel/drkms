@@ -1,6 +1,6 @@
 # drkms examples
 
-Worked examples for drkms 2026.112 alpha 2, with the output the programs
+Worked examples for drkms 2026.112 alpha 3, with the output the programs
 print. **This is an alpha release: do not use it with real secrets.** The
 administrator guide (`admin_guide.md`) explains every command and option.
 

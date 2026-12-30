@@ -1,4 +1,4 @@
-drkms: DataReel key server, version 2026.112 alpha 2 (phase 1, milestone 3)
+drkms: DataReel key server, version 2026.112 alpha 3 (phase 1, milestone 3)
 
 drkms is a self-hosted key server for DataReel's Encrypted Password
 Database (EPDB) and fcrypt. A server keeps a small wrapped blob instead
@@ -62,7 +62,10 @@ Milestone 3 adds the tools:
 Their syntax and choices are in docs/protocol.md, "Milestone 3 additions".
 2026.112 alpha 1 (12/28/2026) was the first public release, for testing;
 2026.112 alpha 2 (12/28/2026) adds docs/admin_guide.md and
-docs/examples.md to the packages, with no change to the programs.
+docs/examples.md to the packages, with no change to the programs;
+2026.112 alpha 3 adds timed enrollments (client add --for), kek enable,
+policy show, what each pending change does, and lets a revoked
+certificate be enrolled again.
 It is an alpha: do not use it with real secrets. The threat-model review
 is in docs/protocol.md; known limits: a reshare does not change the
 master key (old shares still rebuild it offline) and there is no master

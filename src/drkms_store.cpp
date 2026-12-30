@@ -224,6 +224,9 @@ bool encode_client(const ClientRec &r, Bytes &b)
   put_u8(b, r.state);
   if(!put_fp_list(b, r.enrolled_by, MAX_APPROVERS)) return false;
   put_fixed_text(b, r.policy, MAX_KEK_NAME);
+  // Only a timed enrollment has the field, so records without one stay
+  // as alpha 2 wrote and reads them
+  if(r.expires) put_u64(b, r.expires);
   return true;
 }
 
@@ -233,7 +236,8 @@ bool decode_client(const Bytes &b, ClientRec &r)
   Reader rd(b.data(), b.size());
   return get_fp(rd, r.fp) && get_fixed_text(rd, 256, r.cn) && rd.u64(r.enrolled) && rd.u8(r.state)
     && r.state <= ITEM_REVOKED && get_fp_list(rd, r.enrolled_by, MAX_APPROVERS)
-    && get_fixed_text(rd, MAX_KEK_NAME, r.policy) && valid_name(r.policy) && rd.remaining() == 0;
+    && get_fixed_text(rd, MAX_KEK_NAME, r.policy) && valid_name(r.policy)
+    && (rd.remaining() == 0 || (rd.u64(r.expires) && r.expires != 0 && rd.remaining() == 0));
 }
 
 bool encode_policy(const PolicyRec &r, Bytes &b)
@@ -668,7 +672,7 @@ std::vector<PendingRec> Store::list_pending() { return list_all<PendingRec>(*thi
 std::vector<Fp> Store::enrolled_fingerprints()
 {
   std::vector<Fp> out;
-  for(auto &c : list_clients()) if(c.state == ITEM_ACTIVE) out.push_back(c.fp);
+  for(auto &c : list_clients()) if(c.usable((uint64_t)time(0))) out.push_back(c.fp);
   for(auto &o : list_operators()) if(o.state == ITEM_ACTIVE) out.push_back(o.fp);
   for(auto &p : list_peers()) out.push_back(p.fp);
   return out;

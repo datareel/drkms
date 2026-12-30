@@ -228,11 +228,28 @@ static std::string hex_bytes(const uint8_t *p, size_t n)
   return s;
 }
 
+// A policy in full, for policy show and the pending list
+static std::string policy_json(const PolicyRec &p)
+{
+  auto list = [](const std::vector<std::string> &v) {
+    std::string a = "[";
+    for(auto &x : v) a += (a.size() > 1 ? "," : "") + jstr(x);
+    return a + "]";
+  };
+  std::string ops;
+  if(p.ops & POL_UNWRAP) ops = "unwrap";
+  if(p.ops & POL_WRAP) ops += ops.empty() ? "wrap" : ",wrap";
+  return "{\"name\":" + jstr(p.name) + ",\"keks\":" + list(p.kek_patterns) + ",\"ops\":\"" + ops + "\",\"contexts\":"
+    + list(p.ctx_prefixes) + ",\"sources\":" + list(p.sources) + ",\"hours\":\"" + std::to_string(p.hour_start) + "-"
+    + std::to_string(p.hour_end) + "\",\"rate\":" + std::to_string(p.rate) + "}";
+}
+
 static bool gated_op(uint16_t op)
 {
   switch(op) {
     case OP_KEK_DESTROY: case OP_CLIENT_ADD: case OP_POLICY_SET: case OP_OPERATOR_ADD:
     case OP_OPERATOR_REMOVE: case OP_PEER_ADD: case OP_RESHARE: case OP_UNSEAL_MODE_SET:
+    case OP_KEK_ENABLE:
       return true;
   }
   return false;
@@ -296,6 +313,7 @@ private:
   void accept_loop();
   void session(gxSocket client, std::string ip, int port);
   Caller lookup(const Fp &fp);
+  bool can_enroll_client(const Fp &fp, uint64_t &id, std::string &why);
   void handle(const Session &s, const Message &q, Message &r);
   bool rebuild_allow_list();
   void refresh_meta();
@@ -536,9 +554,23 @@ Caller Node::lookup(const Fp &fp)
 {
   Caller c;
   if(store.find_operator(fp, c.op)) { c.role = c.op.state == ITEM_ACTIVE ? ROLE_OPERATOR : ROLE_REVOKED; return c; }
-  if(store.find_client(fp, c.client)) { c.role = c.client.state == ITEM_ACTIVE ? ROLE_CLIENT : ROLE_REVOKED; return c; }
+  if(store.find_client(fp, c.client)) { c.role = c.client.usable(now_s()) ? ROLE_CLIENT : ROLE_REVOKED; return c; }
   if(store.find_peer(fp, c.peer)) { c.role = ROLE_PEER; return c; }
   return c;
+}
+
+// A new certificate, or a client certificate that was revoked or whose
+// timed enrollment ended (ID is then its record, which is written again)
+bool Node::can_enroll_client(const Fp &fp, uint64_t &id, std::string &why)
+{
+  id = 0;
+  Caller c = lookup(fp);
+  if(c.role == ROLE_NONE) return true;
+  ClientRec old;
+  if(c.role == ROLE_REVOKED && store.find_client(fp, old, &id)) return true;
+  id = 0;
+  why = c.role == ROLE_CLIENT ? "the certificate is enrolled already: revoke it first" : "the certificate is enrolled already";
+  return false;
 }
 
 void Node::session(gxSocket client, std::string ip, int port)
@@ -1174,6 +1206,8 @@ uint16_t Node::op_client_revoke(const Message &q, Message &)
   return ST_OK;
 }
 
+static std::string pending_detail(const PendingRec &p);   // below, with the approvals
+
 uint16_t Node::op_list(const Message &q, Message &r)
 {
   std::string j = "[";
@@ -1190,16 +1224,26 @@ uint16_t Node::op_list(const Message &q, Message &r)
       for(auto &c : store.list_clients()) {
 	sep();
 	j += "{\"fp\":\"" + fp_hex(c.fp) + "\",\"cn\":" + jstr(c.cn) + ",\"state\":\""
-	  + (c.state == ITEM_ACTIVE ? "active" : "revoked") + "\",\"policy\":" + jstr(c.policy) + "}";
+	  + (c.state != ITEM_ACTIVE ? "revoked" : (c.usable(now_s()) ? "active" : "expired")) + "\",\"policy\":" + jstr(c.policy)
+	  + (c.expires ? ",\"expires\":" + std::to_string(c.expires) : "") + "}";
       }
       break;
-    case OP_POLICY_LIST:
+    case OP_POLICY_LIST: {
+      // With a name: that policy in full (drkmsctl policy show)
+      const Field *pn = q.find(TAG_POLICY_NAME);
+      if(pn) {
+	PolicyRec p;
+	if(!store.find_policy(field_text(*pn), p)) return ST_NOT_FOUND;
+	j += policy_json(p);
+	break;
+      }
       for(auto &p : store.list_policies()) {
 	sep();
 	j += "{\"name\":" + jstr(p.name) + ",\"ops\":" + std::to_string(p.ops) + ",\"hours\":\""
 	  + std::to_string(p.hour_start) + "-" + std::to_string(p.hour_end) + "\",\"rate\":" + std::to_string(p.rate) + "}";
       }
       break;
+    }
     case OP_OPERATOR_LIST:
       for(auto &o : store.list_operators()) {
 	sep();
@@ -1224,7 +1268,7 @@ uint16_t Node::op_list(const Message &q, Message &r)
 	sep();
 	const char *n = op_name(p.op);
 	j += "{\"change\":\"" + hex_bytes(p.change_id, 16) + "\",\"op\":" + jstr(n ? n : "?") + ",\"approvals\":"
-	  + std::to_string(p.approvals.size()) + ",\"expires\":" + std::to_string(p.expires) + "}";
+	  + std::to_string(p.approvals.size()) + ",\"expires\":" + std::to_string(p.expires) + pending_detail(p) + "}";
       }
       break;
   }
@@ -1279,6 +1323,32 @@ static bool cert_field(const Message &q, std::string &pem, Fp &fp, std::string &
   return cert_fingerprint(pem, fp, &cn);
 }
 
+// What a pending change does, so the second operator sees what they
+// approve: ,"key":value pairs for the pending list
+static std::string pending_detail(const PendingRec &p)
+{
+  Message q;
+  if(msg_decode(p.body.data(), p.body.size(), false, q) != ST_OK) return "";
+  std::string j, pem, cn;
+  Fp fp;
+  if(cert_field(q, pem, fp, cn)) j += ",\"cn\":" + jstr(cn) + ",\"fp\":\"" + fp_hex(fp) + "\"";
+  else if(q.find(TAG_FINGERPRINT)) j += ",\"fp\":\"" + hex_bytes(q.find(TAG_FINGERPRINT)->value.data(), 32) + "\"";
+  static const struct { uint16_t tag; const char *name; } texts[] = {
+    { TAG_KEK_NAME, "kek" }, { TAG_POLICY_NAME, "policy" }, { TAG_OPERATOR_NAME, "operator" },
+    { TAG_NODE_NAME, "node" }, { TAG_ADDRESS, "address" }, { TAG_UNSEAL_MODE, "mode" } };
+  for(auto &t : texts) if(q.find(t.tag)) j += std::string(",\"") + t.name + "\":" + jstr(field_text(*q.find(t.tag)));
+  uint32_t v;
+  if(q.find(TAG_KEK_VERSION) && field_u32(*q.find(TAG_KEK_VERSION), v)) j += ",\"version\":" + std::to_string(v);
+  if(q.find(TAG_LIFETIME) && field_u32(*q.find(TAG_LIFETIME), v)) j += ",\"for_seconds\":" + std::to_string(v);
+  PolicyRec pol;
+  std::string why;
+  if(q.op == OP_POLICY_SET && q.find(TAG_POLICY_NAME) && q.find(TAG_POLICY_BODY)
+     && parse_policy(field_text(*q.find(TAG_POLICY_NAME)), field_text(*q.find(TAG_POLICY_BODY)), pol, why)) {
+    j += ",\"set\":" + policy_json(pol);
+  }
+  return j;
+}
+
 uint16_t Node::check_gated(const Message &q, std::string &why)
 {
   // Checks a gated request before it is proposed, so a bad one is never
@@ -1289,12 +1359,17 @@ uint16_t Node::check_gated(const Message &q, std::string &why)
     case OP_KEK_DESTROY:
       if(!q.find(TAG_KEK_NAME) || !q.find(TAG_KEK_VERSION)) return ST_BAD_REQUEST;
       return ST_OK;
+    case OP_KEK_ENABLE:
+      if(!q.find(TAG_KEK_NAME)) return ST_BAD_REQUEST;
+      return ST_OK;
     case OP_CLIENT_ADD: case OP_OPERATOR_ADD: case OP_PEER_ADD: {
       if(!cert_field(q, pem, fp, cn)) { why = "no certificate"; return ST_BAD_REQUEST; }
       if(!cert_signed_by(pem, conf.ca, why)) { why = "certificate not from the drkms CA: " + why; return ST_BAD_REQUEST; }
       if(q.op == OP_CLIENT_ADD && !q.find(TAG_POLICY_NAME)) return ST_BAD_REQUEST;
       if(q.op == OP_OPERATOR_ADD && !q.find(TAG_OPERATOR_NAME)) return ST_BAD_REQUEST;
       if(q.op == OP_PEER_ADD && (!q.find(TAG_NODE_NAME) || !q.find(TAG_ADDRESS))) return ST_BAD_REQUEST;
+      uint64_t id;
+      if(q.op == OP_CLIENT_ADD) return can_enroll_client(fp, id, why) ? ST_OK : ST_BAD_REQUEST;
       Caller c = lookup(fp);
       bool same_table = (q.op == OP_PEER_ADD && c.role == ROLE_PEER);
       if(c.role != ROLE_NONE && !same_table) { why = "the certificate is enrolled already"; return ST_BAD_REQUEST; }
@@ -1345,16 +1420,37 @@ uint16_t Node::apply_gated(const Message &q, const std::vector<Fp> &approvers, s
       k.sealed.clear();
       return store.put_kek(id, k) ? ST_OK : ST_INTERNAL;
     }
+    case OP_KEK_ENABLE: {
+      // Undoes a disable: the newest version is active again, an older one
+      // unwraps only
+      uint32_t only = 0;
+      const Field *vf = q.find(TAG_KEK_VERSION);
+      if(vf) field_u32(*vf, only);
+      auto vs = store.kek_versions(field_text(*q.find(TAG_KEK_NAME)));
+      bool any = false;
+      for(auto &kv : vs) {
+	if((vf && kv.second.version != only) || kv.second.state != KEK_DISABLED) continue;
+	kv.second.state = kv.second.version == vs.back().second.version ? KEK_ACTIVE : KEK_DECRYPT_ONLY;
+	if(!store.put_kek(kv.first, kv.second)) return ST_INTERNAL;
+	any = true;
+      }
+      if(!any) { why = "no disabled version"; return ST_NOT_FOUND; }
+      return ST_OK;
+    }
     case OP_CLIENT_ADD: {
       cert_field(q, pem, fp, cn);
       std::string pol = field_text(*q.find(TAG_POLICY_NAME));
       PolicyRec p;
       if(!store.find_policy(pol, p)) { why = "no policy " + pol; return ST_NOT_FOUND; }
-      if(lookup(fp).role != ROLE_NONE) { why = "enrolled already"; return ST_BAD_REQUEST; }
+      uint64_t id;
+      if(!can_enroll_client(fp, id, why)) return ST_BAD_REQUEST;
       ClientRec c;
       c.fp = fp; c.cn = cn.substr(0, 256); c.enrolled = now_s(); c.state = ITEM_ACTIVE; c.policy = pol;
       c.enrolled_by = approvers;
-      return store.put_client(0, c) ? ST_OK : ST_INTERNAL;
+      // The time runs from the last approval, not from the proposal
+      uint32_t life = 0;
+      if(q.find(TAG_LIFETIME) && field_u32(*q.find(TAG_LIFETIME), life)) c.expires = c.enrolled + life;
+      return store.put_client(id, c) ? ST_OK : ST_INTERNAL;
     }
     case OP_OPERATOR_ADD: {
       cert_field(q, pem, fp, cn);

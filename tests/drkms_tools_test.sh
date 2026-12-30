@@ -258,6 +258,51 @@ PY
   sleep $((3 * SLOW))
   expect 4 "a revoked client: every node refuses it at the handshake (exit 4)" "$GET" -c "$T/client2.conf" "$T/app.drkms"
 
+  # enroll again after a revoke, for a limited time
+  "$CTL" $(opt op1 $PA) client add --cert-file=$C/client1.crt --policy=web >"$T/out.txt" 2>&1
+  [ $? = 1 ] && grep -q "revoke it first" "$T/out.txt"; check $? "client add of an active client refused"
+  expect 1 "client add with a bad --for refused" "$CTL" $(opt op1 $PA) client add --cert-file=$C/client2.crt --policy=web --for=8
+  expect 1 "client add with --for over 366 days refused" "$CTL" $(opt op1 $PA) client add --cert-file=$C/client2.crt --policy=web --for=367d
+  LIFE=$((12 * SLOW))
+  "$CTL" $(opt op1 $PA) client add --cert-file=$C/client2.crt --policy=web --for=${LIFE}s >"$T/out.txt" 2>"$T/err.txt"
+  ID=$(change_id)
+  "$CTL" $(opt op2 $PA) pending > "$T/pend.txt" 2>&1
+  grep "$ID" "$T/pend.txt" | grep '"cn":"client2"' | grep '"policy":"web"' | grep -q "\"for_seconds\":$LIFE"
+  check $? "pending names the client, its policy and the time"
+  expect 0 "a revoked client enrolled again (gated)" "$CTL" $(opt op2 $PA) approve "$ID"
+  T0=$(date +%s)
+  sleep $((3 * SLOW))
+  "$GET" -c "$T/client2.conf" "$T/app.drkms" 2>"$T/err.txt" | cmp -s - "$T/secret.txt"; check $? "it unwraps again"
+  "$CTL" $(opt op1 $PB) client list > "$T/out.txt"
+  grep '"cn":"client2"' "$T/out.txt" | grep '"state":"active"' | grep -q '"expires":[0-9]'; check $? "the copy node lists the end time"
+  while [ $(( $(date +%s) - T0 )) -le $((LIFE + 3 * SLOW)) ]; do sleep 1; done
+  expect 4 "after its time the client is refused by every node (exit 4)" "$GET" -c "$T/client2.conf" "$T/app.drkms"
+  for p in $PA $PB; do
+    "$CTL" $(opt op1 $p) client list > "$T/out.txt"
+    grep '"cn":"client2"' "$T/out.txt" | grep -q '"state":"expired"'; check $? "client list says expired (port $p)"
+  done
+  gated op2 op3 $PA client add --cert-file=$C/client2.crt --policy=web; check $? "an expired client enrolled again without an end"
+  sleep $((3 * SLOW))
+  "$GET" -c "$T/client2.conf" "$T/app.drkms" 2>/dev/null | cmp -s - "$T/secret.txt"; check $? "and it unwraps"
+  [ "$("$CTL" $(opt op1 $PA) client list | grep -o '"cn":"client2"' | wc -l)" = 1 ]; check $? "client list has one record for it"
+
+  # policy show
+  expect 0 "policy show" "$CTL" $(opt op1 $PA) policy show web
+  grep -q '"keks":\["prod/\*"\],"ops":"unwrap,wrap","contexts":\["app=web;"\],"sources":\["127.0.0.1"\]' "$T/out.txt"
+  check $? "policy show gives the KEKs, contexts and sources"
+  expect 3 "policy show of an unknown policy (exit 3)" "$CTL" $(opt op1 $PA) policy show nothere
+
+  # kek disable and enable
+  expect 3 "kek enable with nothing disabled is not applied (approve exits 3)" bash -c "
+    id=\$('$CTL' $(opt op1 $PA) kek enable prod/app | sed -n 's/^pending approval: change \([0-9a-f]*\).*/\1/p')
+    '$CTL' $(opt op2 $PA) approve \$id"
+  expect 0 "kek disable prod/app" "$CTL" $(opt op1 $PA) kek disable prod/app
+  sleep $((3 * SLOW))
+  expect 2 "a disabled KEK does not unwrap" "$GET" -c "$T/client.conf" "$T/app.drkms"
+  gated op1 op2 $PA kek enable prod/app; check $? "kek enable (gated, approved)"
+  sleep $((3 * SLOW))
+  "$GET" -c "$T/client.conf" "$T/app.drkms" 2>/dev/null | cmp -s - "$T/secret.txt"; check $? "the blob unwraps again"
+
   # kek rotate, disable, destroy
   expect 0 "kek rotate prod/app" "$CTL" $(opt op1 $PA) kek rotate prod/app
   "$GET" -c "$T/client.conf" "$T/app.drkms" 2>/dev/null | cmp -s - "$T/secret.txt"; check $? "the v1 blob still unwraps after rotation"

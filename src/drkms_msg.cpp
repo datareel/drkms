@@ -57,6 +57,7 @@ const char *op_name(uint16_t op)
     case OP_KEK_DESTROY: return "KekDestroy";
     case OP_KEK_ROTATE: return "KekRotate";
     case OP_KEK_DISABLE: return "KekDisable";
+    case OP_KEK_ENABLE: return "KekEnable";
     case OP_CLIENT_ADD: return "ClientAdd";
     case OP_CLIENT_REVOKE: return "ClientRevoke";
     case OP_POLICY_SET: return "PolicySet";
@@ -122,6 +123,11 @@ static int check_value(uint16_t tag, const uint8_t *p, size_t n)
     case TAG_CLUSTER_ID: return n == ID_LEN;
     case TAG_ADDRESS: return text_ok(p, n, 1, 255);
     case TAG_OP: return n == 2 && op_known((uint16_t)((p[0] << 8) | p[1]));
+    case TAG_LIFETIME: {
+      if(n != 4) return 0;
+      uint32_t v = ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
+      return v >= 1 && v <= MAX_LIFETIME;
+    }
     case TAG_RESHARE: return n >= 2 + 32 + 2 * 32 && p[0] >= 2 && p[0] <= p[1] && n == 2 + 32 + (size_t)p[1] * 32;
   }
   return -1;
